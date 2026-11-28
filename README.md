@@ -1,25 +1,28 @@
 # book-tools
 
-Two command-line programs for an author writing a non-fiction book with an AI assistant doing
+Three command-line programs for an author writing a non-fiction book with an AI assistant doing
 the checking and record-keeping and [Backlog.md](https://github.com/MrLesk/Backlog.md) as the
-issue tracker: one files tickets, one turns a folder of sources into searchable text. Neither is
-tied to any one book or publisher. Each does one job, takes every path as an argument, and never
+issue tracker: one files tickets, one turns a folder of sources into searchable text, and one
+keeps the cited pages of a big PDF as a source of their own. None is tied to any one book or
+publisher. Each does one job, takes every path as an argument, and never
 writes over a file it was given. Until 1 November 2026 this repository also held four commands for
 a manuscript in Microsoft Word (`propose-edits`, `note-map`, `compare-saves`, `check-spacing`);
 they are now [word-tools](https://github.com/douglassquirrel/word-tools), unchanged.
 
 | Command | Job |
 |---|---|
-|---|---|
 | `file-tickets` | File tickets into a Backlog project from a JSON list, with every character arriving unchanged, and check each one |
 | `sources-to-text` | Turn a folder of source PDFs into searchable text with page markers, using OCR where a page has no text |
+| `pdf-excerpt` | Write the pages of a big PDF that are cited as a PDF of their own, and print a record of where they came from |
 
 ## Requirements
 
 - **macOS** (built and tested on macOS 26.6), with the **Python 3** that comes with Apple's
   command line tools (3.9 or later). No Python packages are needed.
-- From [Homebrew](https://brew.sh), each needed by `sources-to-text` only:
-  - `poppler` (which provides `pdftotext` and `pdftoppm`) and `tesseract`, for `.pdf` files.
+- From [Homebrew](https://brew.sh):
+  - `poppler`, which provides `pdftotext` and `pdftoppm` (for `sources-to-text`) and `pdfinfo`,
+    `pdfseparate` and `pdfunite` (for `pdf-excerpt`). Tested with poppler 26.08.0.
+  - `tesseract`, for the `.pdf` files of `sources-to-text`.
   - `pandoc`, for `.epub` files. On a Mac without Homebrew, use the installer package from
     [pandoc.org](https://pandoc.org).
 - **Backlog, which is yours to install**: `brew install backlog-md` (or `npm i -g backlog.md`).
@@ -35,11 +38,11 @@ to install.
 
 ## Installation
 
-    brew install poppler tesseract pandoc backlog-md     # poppler+tesseract+pandoc: sources-to-text; backlog: file-tickets
+    brew install poppler tesseract pandoc backlog-md     # poppler+tesseract+pandoc: sources-to-text; poppler: pdf-excerpt; backlog: file-tickets
     git clone https://github.com/douglassquirrel/book-tools.git ~/projects/book-tools && cd ~/projects/book-tools
     ./file-tickets --help
 
-The two commands are the files of those names in the repository's folder. Run them from
+The three commands are the files of those names in the repository's folder. Run them from
 there, give their full path, or link them into a folder on your `PATH`.
 
 ## Quick start
@@ -69,6 +72,21 @@ backlog task view ID --json
 backlog task create --priority high -- 'Find the source for the 1998 figure'
 backlog task view ID --json
 dry run: 2 tickets would be filed in book; nothing run
+```
+
+And, with any PDF (here an invented one of ten pages, `ten.pdf`, in `downloads`), from the
+folder where the sources are kept, see what keeping pages 3 to 5 and 9 would write:
+
+    cd sources && ../pdf-excerpt ../downloads/ten.pdf --pages 3-5,9 --name chapter --dry-run
+
+```
+would write chapter.pdf: 4 pages, into .
+  from: ten.pdf
+  size: 3091 bytes
+  sha-256: 27339c68ee3689b6a58edfb04e751668fe600dd9680b3bbb2af4cd33ae4f8829
+  pages in the source: 10
+  title: An Invented Ten Pages
+  pages taken: 3-5, 9
 ```
 
 ## Usage
@@ -185,12 +203,60 @@ standard error, `could not remove the lock .lock-NAME: Operation not permitted; 
 hand`, counts the file as converted if its text is complete, goes on, adds `; N could not be
 removed` to the last line, and exits 1.
 
+### `pdf-excerpt`: the cited pages of a big PDF, as a source of their own
+
+    pdf-excerpt SOURCE.pdf --pages RANGES --name NAME [--into DIR] [--note TEXT] [--dry-run]
+                [--tmp DIR] [--timeout SECONDS]
+
+Some sources are whole books scanned to PDF, hundreds of megabytes, of which a chapter is
+cited. `pdf-excerpt` writes just those pages as `DIR/NAME.pdf`, in the order you name them,
+copied as they are in the source: nothing is re-rendered or read again, and the text layer is
+kept where the source has one. The source is never changed. Then `sources-to-text` makes the
+excerpt's text like any other PDF's, and the record it prints says where the pages came from,
+so the claim can be checked again and the whole book found again.
+
+    ../pdf-excerpt ../downloads/ten.pdf --pages 3-5,9 --name chapter --note "printed pp. 1–4"
+
+```
+wrote chapter.pdf: 4 pages, into .
+  from: ten.pdf
+  size: 3091 bytes
+  sha-256: 27339c68ee3689b6a58edfb04e751668fe600dd9680b3bbb2af4cd33ae4f8829
+  pages in the source: 10
+  title: An Invented Ten Pages
+  pages taken: 3-5, 9
+  note: printed pp. 1–4
+```
+
+The record goes to standard output only, for you to put in your index of the sources. It is
+not written to a file beside the PDF: a `.txt` there would be copied by `sources-to-text` as if
+it were a source. `from` is the source's file name, without its folder; `sha-256` is of the
+whole source file; the `note` line is there only with `--note`.
+
+| Flag | Meaning |
+|---|---|
+| `--pages RANGES` | PDF page numbers, counted from 1 (the PDF's own count, which is not the page numbers printed on the pages): a page `7`, a range `603-616`, or several separated by commas, `3-5,603-616`. They are written in the order given. A page named twice, a range that runs backwards (`9-3`), page 0 and a page past the end are refused. |
+| `--name NAME` | The excerpt's file name, without `.pdf` (`--name ch12.pdf` is taken as `ch12`). A name, not a path: the folder goes in `--into`. |
+| `--into DIR` | The folder to write it into (default: the current folder). |
+| `--note TEXT` | A line for the record, such as the printed page numbers. |
+| `--dry-run` | Do every check, print the record, and write nothing. |
+| `--tmp DIR` | Where to make the scratch folder for the separated pages. |
+| `--timeout SECONDS` | How long `pdfinfo`, `pdfseparate` or `pdfunite` may take over one call (default 120). |
+
+**It never writes over a file.** If any file in `DIR` is named `NAME` or begins `NAME.`
+(`NAME.pdf`, `NAME.txt`, `NAME.pdf.partial`), with any capitals, it refuses to start. The pages
+are separated in the scratch folder, joined into `NAME.pdf.partial`, checked to have the number
+of pages asked for, and only then renamed `NAME.pdf`. If `pdfseparate` or `pdfunite` fails or
+runs over its time, or the joined file has the wrong number of pages, nothing is left in `DIR`
+and the exit code is 1.
+
 ## The files the commands write
 
 | Command | Writes | Where |
 |---|---|---|
 | `file-tickets` | The results file (JSON: `index`, `title`, `id`, `outcome` per ticket), only with `--results` | The path given. Tickets themselves are written by Backlog, in the project. |
 | `sources-to-text` | `NAME.txt` for each source (`NAME.txt.new` with `--redo`); `.convert-log.txt`, one line per file (`NAME pages=M ocr=K turned=T`, `NAME md`, `SKIP NAME`, `FAILED NAME: reason`); while a PDF is part done, `.NAME.pages.json`, its page cache, removed when the file completes; while a file is being converted, a lock folder `.lock-NAME`, removed when it is done | The output folder. |
+| `pdf-excerpt` | `NAME.pdf`; while it is being written and checked, `NAME.pdf.partial`, renamed `NAME.pdf` when it is right and removed if it is not. The record is printed, not written. | `--into` (default: the current folder). |
 
 Scratch files (the copy before it is verified, page images, committed versions fetched by
 `--git`) go in a temporary folder that is removed when the command ends, also when it is
@@ -222,6 +288,11 @@ What to do about the refusals and failures you are most likely to meet:
 | `… is not a Backlog project` | Run `backlog init` in that folder first. |
 | `N notes are unclear …` | Add the `--assign` flags the listing shows, one per note. |
 | `NAME is locked (.lock-NAME)` | Another `sources-to-text` may be working on it. If none is, run again with `--clear-locks`. |
+| `pdfinfo, pdfseparate and pdfunite are not installed` (or one of them) | `brew install poppler`. |
+| `FILE is not a PDF: it does not begin %PDF-`, `pdfinfo cannot read FILE: …` | The source is not a PDF, or is damaged. Check you named the right file; download it again if it is damaged. |
+| `--pages '…': page 780 is past the end: the source has 772 pages` | The pages are the PDF's own count, from 1. Open the PDF and find the PDF page number of the first and last page you want. |
+| `NAME.pdf is already in DIR: give another --name` | `pdf-excerpt` never writes over a file. Choose another name, or remove the old file yourself if you meant to replace it. |
+| `could not write NAME.pdf: …; nothing written` | `pdfseparate` or `pdfunite` failed, or ran over `--timeout`, on this source. Nothing was left in the folder. A very large source may need a longer `--timeout`. |
 
 ## Testing
 
@@ -232,9 +303,12 @@ What to do about the refusals and failures you are most likely to meet:
 The suite needs none of pandoc, poppler, Tesseract or Backlog: each is replaced by a
 small stand-in program on a `PATH` of its own, which records what it was given and can be
 told to fail. Every document in the tests is invented and built by the tests themselves; no
-real manuscript, source or ticket is in this repository.
+real manuscript, source or ticket is in this repository. The stand-in for poppler's `pdfinfo`,
+`pdfseparate` and `pdfunite` is one shell script, `tests/standins/poppler`, linked into each
+test's own folder under the three names; it reads and writes pretend PDFs (text files with a
+line for each page) and says at its top which empty files make it fail.
 
-Coverage of `booktools/` is 99% (statements and branches; 94 tests). The four statements
+Coverage of `booktools/` is 99% (statements and branches; 167 tests, about 28 seconds). The four statements
 no test in the suite's own process runs are the lines of `sources-to-text` that only its
 worker processes run (writing their tally, and the module's entry point), which the
 `--workers` tests exercise in child processes where coverage is not measured.
@@ -250,6 +324,10 @@ read-only on your book folder; write only into a scratch folder.
    explain.
 2. With Pillow installed, `sources-to-text` on a PDF with a page scanned sideways: the
    page's header says it was turned, and the text under it reads properly.
+3. `pdf-excerpt` on a real PDF, writing into a scratch folder: `pdfinfo` gives the excerpt
+   the number of pages asked for, `pdftotext` of it gives the text of those pages in that
+   order (for a scanned page with no text layer, the page looks the same), and the source's
+   SHA-256 (`shasum -a 256 SOURCE.pdf`) is the same before and after and matches the record.
 
 ## Known limitations
 
@@ -258,6 +336,9 @@ read-only on your book folder; write only into a scratch folder.
   other key in a tickets file is refused as an unknown key; set those in Backlog afterwards.
 - **`sources-to-text`** reads only the files directly in the folder, not sub-folders.
   Turning pages needs Pillow.
+- **`pdf-excerpt`** keeps the pages, their text and their images, but not the source's
+  bookmarks, outline or links (`pdfunite` drops them). It does not work out printed page
+  numbers (give them with `--note`), does no OCR, and takes pages from one source at a time.
 
 **Deliberately not part of the kit:** packaging a submission, review copies, art decks,
 any one publisher's rules, a graphical interface, network access, calls to an AI model, and
@@ -290,6 +371,10 @@ know. The first version of each command was built on 3 October 2026.
   moved, unchanged, to [word-tools](https://github.com/douglassquirrel/word-tools)**; this repository keeps
   `file-tickets` and `sources-to-text`. Run the Word commands from the `word-tools` folder now. The
   section on keeping a book folder in git went with them (it is about diffs of the manuscript).
+- 28 November 2026: **new command, `pdf-excerpt`**: the cited pages of a big PDF written as a PDF
+  of their own, with a record of the source (its name, size, SHA-256, page count and title, and
+  the pages taken) printed for your index. It needs poppler, which `sources-to-text` already
+  needed.
 
 ## Contributing
 

@@ -1,0 +1,105 @@
+#!/bin/sh
+# Stand-in for poppler's pdfinfo, pdfseparate and pdfunite, for the tests of pdf-excerpt.
+#
+# A test links this file into a bin folder of its own under each program's name and puts that
+# folder first on PATH. The folder holds the log (calls/, one file per run: the program's name
+# and each argument, each ended by a NUL byte) and the switches that change what it does (empty
+# files named for them: pdfinfo-garbage, pdfinfo-fails, pdfseparate-fails, pdfunite-fails,
+# pdfunite-drops-a-page). It is never written by a test.
+#
+# The PDFs it reads and writes are pretend ones, text files the tests make:
+#   %PDF-fake
+#   title: An Invented Title        (optional)
+#   page: what is on page 1
+#   page: what is on page 2
+# so a test can tell which pages, in which order, ended up in a file.
+
+bin=${PATH%%:*}
+me=${0##*/}
+/bin/mkdir -p "$bin/calls"
+n=$(/bin/ls "$bin/calls" | /usr/bin/wc -l | /usr/bin/tr -d ' ')
+printf '%s\0' "$me" "$@" > "$bin/calls/$(printf %03d $((n + 1)))"
+
+pages_of() {
+    /usr/bin/grep -c '^page: ' "$1"
+}
+
+case $me in
+pdfinfo)
+    if [ -e "$bin/pdfinfo-garbage" ]; then
+        echo "nonsense"
+        exit 0
+    fi
+    if [ -e "$bin/pdfinfo-fails" ]; then
+        echo "Syntax Warning: May not be a PDF file (continuing anyway)" >&2
+        echo "Syntax Error: Couldn't read xref table" >&2
+        exit 1
+    fi
+    src=$1
+    if [ ! -e "$src" ]; then
+        echo "I/O Error: Couldn't open file '$src': No such file or directory." >&2
+        exit 1
+    fi
+    if [ "$(/usr/bin/head -c 5 "$src")" != "%PDF-" ]; then
+        echo "Syntax Warning: May not be a PDF file (continuing anyway)" >&2
+        echo "Syntax Error: Couldn't find trailer dictionary" >&2
+        echo "Syntax Error: Couldn't read xref table" >&2
+        exit 1
+    fi
+    title=$(/usr/bin/sed -n 's/^title: //p' "$src")
+    if [ -n "$title" ]; then
+        printf 'Title:           %s\n' "$title"
+    fi
+    printf 'Pages:           %s\nEncrypted:       no\n' "$(pages_of "$src")"
+    ;;
+pdfseparate)
+    # pdfseparate -f FIRST -l LAST SOURCE PATTERN
+    if [ -e "$bin/pdfseparate-fails" ]; then
+        echo "Syntax Error: Could not extract page(s) from damaged file ('$5')" >&2
+        exit 99
+    fi
+    first=$2
+    last=$4
+    src=$5
+    pattern=$6
+    total=$(pages_of "$src")
+    k=$first
+    while [ "$k" -le "$last" ]; do
+        if [ "$k" -gt "$total" ]; then
+            echo "Internal Error: Illegal pageNo: $k($total)" >&2
+            exit 99
+        fi
+        out="${pattern%%\%d*}$k${pattern#*%d}"
+        {
+            echo "%PDF-fake"
+            /usr/bin/grep '^page: ' "$src" | /usr/bin/sed -n "${k}p"
+        } > "$out"
+        k=$((k + 1))
+    done
+    ;;
+pdfunite)
+    # pdfunite SOURCE... DEST
+    if [ -e "$bin/pdfunite-fails" ]; then
+        echo "I/O Error: Couldn't open file for writing" >&2
+        exit 99
+    fi
+    for dest; do :; done
+    {
+        echo "%PDF-fake"
+        i=0
+        for src; do
+            i=$((i + 1))
+            if [ "$i" -lt "$#" ]; then
+                if [ "$i" -eq 1 ] && [ -e "$bin/pdfunite-drops-a-page" ]; then
+                    continue
+                fi
+                /usr/bin/grep '^page: ' "$src"
+            fi
+        done
+    } > "$dest"
+    ;;
+*)
+    echo "stand-in poppler: run as $me, which it does not stand in for" >&2
+    exit 64
+    ;;
+esac

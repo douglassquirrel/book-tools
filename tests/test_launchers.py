@@ -9,7 +9,7 @@ import pytest
 pytestmark = pytest.mark.tier2
 
 KIT = Path(__file__).resolve().parent.parent
-LAUNCHERS = ("file-tickets", "sources-to-text")
+LAUNCHERS = ("file-tickets", "pdf-excerpt", "sources-to-text")
 
 
 @pytest.fixture
@@ -58,4 +58,27 @@ def test_sources_to_text_runs_from_another_folder_with_two_workers(kit, tmp_path
     assert sorted(path.name for path in (sources / "text").iterdir()) == [
         ".convert-log.txt", "a.md.txt", "b.txt.txt", "c.md.txt",
     ]
+    assert list(kit.rglob("__pycache__")) == []
+
+
+def test_pdf_excerpt_runs_from_a_sources_folder_and_writes_into_it_by_default(kit, tmp_path):
+    from tests.test_pdf_excerpt import PROGRAMS, STANDIN, fake_pdf, numbered
+
+    bin = tmp_path / "bin"
+    bin.mkdir()
+    for program in PROGRAMS:
+        (bin / program).symlink_to(STANDIN)
+    sources = tmp_path / "book" / "sources"
+    sources.mkdir(parents=True)
+    big = tmp_path / "downloads" / "big.pdf"
+    big.parent.mkdir()
+    big.write_text(numbered(20))
+    done = subprocess.run(
+        [sys.executable, str(kit / "pdf-excerpt"), str(big), "--pages", "12-13", "--name", "ch"],
+        cwd=sources, env={"PATH": str(bin)}, capture_output=True, text=True, timeout=60,
+    )
+    assert (done.returncode, done.stderr) == (0, "")
+    assert done.stdout.splitlines()[0] == "wrote ch.pdf: 2 pages, into ."
+    assert sorted(path.name for path in sources.iterdir()) == ["ch.pdf"]
+    assert (sources / "ch.pdf").read_text() == fake_pdf(["page 12 of 20", "page 13 of 20"])
     assert list(kit.rglob("__pycache__")) == []

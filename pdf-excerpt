@@ -1,0 +1,14 @@
+#!/usr/bin/env python3
+"""pdf-excerpt: the pages of a PDF that are cited, kept as a PDF of their own."""
+
+import os
+import sys
+
+# Never write __pycache__, here or anywhere a book is kept.
+sys.dont_write_bytecode = True
+os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+
+from booktools.pdf_excerpt import main  # noqa: E402
+
+sys.exit(main())
